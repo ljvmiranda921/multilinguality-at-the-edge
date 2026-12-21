@@ -41,11 +41,11 @@ CLUSTER_COLORS = [
     COLORS["green"],
     COLORS["warm_blue"],
     COLORS["dark_blue"],
-    COLORS["warm_purple"],
+    COLORS["dark_purple"],
     COLORS["warm_cherry"],
     COLORS["warm_green"],
     COLORS["dark_crest"],
-    COLORS["dark_purple"],
+    COLORS["warm_purple"],
 ]
 
 # fmt: off
@@ -71,7 +71,8 @@ ACCEPT_LIST = {
     "architecture tokenizer", "context size", "datasets diverse",
     "ai healthcare", "dialog datasets", "specialized domains",
     "encoder translation", "learn subwords", "embedding benchmark",
-    "voice assistant", "translation model", "chatbot english",
+    "models speech", "asr llm", "including wav2vec",
+    "powered chatbots", "whatsapp affordances", "language support",
     "inference speed", "memory challenges", "experts model",
     # "gpu resource", "compression language",
     # "corpus benchmark", "health worker", "deployed kenya", "multilingual humanitarian",
@@ -98,6 +99,12 @@ ACCEPT_LIST = {
 KEYWORD_SWAPS = {
     "embedding benchmark": "multilingual corpus",
     "learn subwords": "efficient tokenization",
+    "asr llm": "ASR",
+    "models speech": "speech models",
+    "including wav2vec": "wav2vec",
+    "powered chatbots": "chatbot assistant",
+    "whatsapp affordances": "SMS and WhatsApp",
+    "language support": "multilingual dialogue",
 }
 
 REMOVE_LIST = {
@@ -194,6 +201,49 @@ def cluster_embeddings(
     print(f"Found {n_clusters} clusters, {n_noise} noise points")
 
     return coords_2d, labels
+
+
+def split_system_cluster(
+    df: pd.DataFrame,
+    coords_2d: np.ndarray,
+    labels: np.ndarray,
+    min_cluster_size: int = 8,
+    min_samples: int = 3,
+) -> np.ndarray:
+    """Re-cluster the cluster with the most edge LM systems.
+
+    Subclusters where most abstracts mention a chatbot are merged into one.
+    """
+    labels = labels.copy()
+    systems = labels[df["is_deployment"].values & (labels != -1)]
+    target = np.bincount(systems).argmax()
+    member_idx = np.where(labels == target)[0]
+
+    sub_labels = hdbscan.HDBSCAN(
+        min_cluster_size=min_cluster_size, min_samples=min_samples
+    ).fit_predict(coords_2d[member_idx])
+
+    is_chatbot = (
+        df["abstract"]
+        .iloc[member_idx]
+        .str.contains("chatbot|assistant|whatsapp|conversational", case=False)
+        .values
+    )
+    chatbot_label = labels.max() + 1
+    next_label = chatbot_label + 1
+    labels[member_idx] = -1
+    first = True
+    for sub in sorted(set(sub_labels) - {-1}):
+        sub_mask = sub_labels == sub
+        if is_chatbot[sub_mask].mean() > 0.5:
+            labels[member_idx[sub_mask]] = chatbot_label
+        elif first:
+            labels[member_idx[sub_mask]] = target
+            first = False
+        else:
+            labels[member_idx[sub_mask]] = next_label
+            next_label += 1
+    return labels
 
 
 def filter_keywords(keywords: list[str], top_n: int = 5) -> list[str]:
@@ -311,7 +361,14 @@ def plot_clusters(
             )
             texts.append(t)
 
-    adjust_text(texts, ax=ax)
+    is_system = df["is_deployment"].values
+    adjust_text(
+        texts,
+        x=coords_2d[is_system, 0],
+        y=coords_2d[is_system, 1],
+        ax=ax,
+        force_static=(0.6, 0.8),
+    )
 
     ax.scatter([], [], c=COLORS["slate_3"], s=50, marker="o", label="Other surveyed papers")  # fmt: skip
     for name, (marker, size) in STAGE_MARKERS.items():
@@ -416,6 +473,7 @@ def main(export_to_web: bool = False):
         min_samples=3,
         random_state=random_state,
     )
+    labels = split_system_cluster(df, coords_2d, labels)
 
     cluster_keywords = extract_cluster_keywords(df, labels, top_n=5, model_name=model_name)  # fmt: skip
     print("\nCluster keywords:")
