@@ -760,6 +760,7 @@ def export_domain_network_web_data(
 
 def main(export_to_web: bool = False):
     df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
+    df = df[df["status"].isin(["Productization", "Deployment"])]
     print(f"Loaded: {len(df)} papers")
 
     G, domain_techniques, edge_weights = build_domain_technique_graph(df)

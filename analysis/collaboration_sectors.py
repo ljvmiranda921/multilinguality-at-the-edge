@@ -233,6 +233,7 @@ def plot_chord_web(matrix: np.ndarray, outpath: Path) -> None:
 
 def main(export_to_web: bool = False):
     df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
+    df = df[df["status"].isin(["Productization", "Deployment"])]
     print(f"Loaded: {len(df)} papers")
 
     matrix = build_collaboration_matrix(df)

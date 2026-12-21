@@ -88,6 +88,7 @@ REMOVE_LIST = {
 def load_and_merge_data() -> tuple[pd.DataFrame, set[str]]:
     main_df = load_dataset(HF_DATASET, "general", split="train").to_pandas()
     app_df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
+    app_df = app_df[app_df["status"].isin(["Productization", "Deployment"])]
 
     def norm(s: pd.Series) -> pd.Series:
         return s.str.lower().str.replace(r"[^a-z0-9]+", " ", regex=True).str.strip()

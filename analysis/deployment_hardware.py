@@ -145,6 +145,7 @@ def plot(counts: pd.DataFrame, papers: pd.Series, outpath: Path) -> None:
 
 def main() -> None:
     df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
+    df = df[df["status"].isin(["Productization", "Deployment"])]
     counts, papers = build_matrix(df)
 
     print(counts.astype(int).to_string())
