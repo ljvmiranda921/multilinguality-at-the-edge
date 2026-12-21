@@ -122,8 +122,6 @@ def main():
         ncol=3,
     )
     ax.grid(False)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
     fig.tight_layout()
     save_paper_figure(fig, OUTPUT_DIR / "nlp_literature_by_stage_prop.pdf")
     plt.close(fig)

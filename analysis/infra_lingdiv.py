@@ -193,8 +193,9 @@ def main(export_to_web: bool = False):
         )
 
     ax.set_yscale("log")
+    ax.set_ylim(top=1500)
     ax.set_xlabel(r"\% Individuals using the Internet")
-    ax.set_ylabel("Number of living languages")
+    ax.set_ylabel("Number of living languages, log scale")
     ax.legend(
         frameon=False,
         loc="upper center",
@@ -203,8 +204,6 @@ def main(export_to_web: bool = False):
         fontsize=18,
     )
     ax.grid(False)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
     fig.tight_layout()
     save_paper_figure(fig, OUTPUT_DIR / "infra_lingdiv_ict.pdf")
     plt.close(fig)

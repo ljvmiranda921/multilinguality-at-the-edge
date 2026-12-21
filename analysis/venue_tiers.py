@@ -165,12 +165,10 @@ def plot(df: pd.DataFrame, outpath: Path) -> None:
 
     ax.set_yticks(range(len(df)))
     ax.set_yticklabels(df.index)
-    ax.set_ylim(len(df) - 0.5, -0.5)
+    ax.set_ylim(len(df) - 0.25, -0.75)
     ax.set_xlim(0, 66)
     ax.set_xlabel("Percentage of papers (\\%)")
 
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
 
     ax.legend(
         frameon=False,

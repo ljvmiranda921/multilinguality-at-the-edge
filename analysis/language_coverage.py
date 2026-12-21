@@ -168,14 +168,13 @@ def _plot_paper(counts, outpath):
             color=COLORS["slate_3"],
         )
 
+    ax.set_ylim(0, 45)
     ax.set_xlabel("Number of languages")
     ax.set_ylabel("Number of papers")
     ax.set_xticks(x)
     ax.set_xticklabels(LANG_BINS)
     ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3)
     ax.grid(False)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
     fig.tight_layout()
     save_paper_figure(fig, outpath)
     plt.close(fig)
