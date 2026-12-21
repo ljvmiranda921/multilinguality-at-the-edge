@@ -5,11 +5,11 @@ from pathlib import Path
 
 import matplotlib.patches as mpatches
 import matplotlib.path as mpath
+import matplotlib.patheffects as patheffects
 import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 import pandas as pd
-from adjustText import adjust_text
 from datasets import load_dataset
 
 from analysis.utils import (
@@ -28,6 +28,7 @@ ROOT = CWD.parent
 
 plt.rcParams.update(PLOT_PARAMS)
 
+METHOD_TAGS = ROOT / "drafts" / "method_tags_draft.csv"
 WEB_DATA_DIR = ROOT / "docs" / "assets" / "data"
 
 DOMAIN_ORDER = [
@@ -77,55 +78,22 @@ WEB_DOMAIN_LABELS = {
     "Healthcare": "Health\ncare",
 }
 
-TECHNIQUE_KEYWORDS = {
-    # "RAG": ["retrieval-augmented", "retrieval augmented", " rag "],
-    "Data\nCuration": [
-        "data curation",
-        "data collectors",
-        "dataset of",
-        "multilingual dataset",
-        "multilingual corpus",
-        "multilingual collection",
-        "court rulings with summaries",
-    ],
-    "LoRA/\nQLoRA": ["lora", "qlora", "peft"],
-    "Quantization": ["quantiz", "int8", "int4", "ptq", "gguf"],
-    "Distillation": ["distil", "student model", "teacher model"],
-    "Supervised\nFine-tuning": [
-        "fine-tun",
-        "finetuning",
-        "instruction tuning",
-        " sft ",
-    ],
-    "Mixtures-of-Experts": ["mixture of experts", " moe ", "language family expert"],
-    "Federated\nLearning": ["federated learning", "federated few-shot"],
-    "Synthetic\nData": ["synthetic data", "data augmentation", "synthetic qa"],
-    "Cont.\nPretraining": [
-        "continual pretrain",
-        "continued pretrain",
-        "further pretrain",
-        "pre-trained on",
-    ],
-    "ASR": ["asr", "speech recognition", "whisper", "transcription"],
-    "Machine\nTranslation": ["machine translation", " nmt ", " mt system", " mt model"],
-    "Dialogue\nSystems": ["chatbot", "conversational", "chat system", "whatsapp"],
-    "Benchmarking": ["benchmark", "test set", "evaluation benchmark"],
-    # "Low-resource\nNLP": [
-    #     "low-resource",
-    #     "under-resourced",
-    #     "minority language",
-    #     "underserved",
-    # ],
+LAYOUT_SEED = 42
+
+METHOD_LABELS = {
+    "Data curation": "Data\nCuration",
+    "Synthetic data": "Synthetic\nData Gen.",
+    "Continued pretraining": "Continued\nPretraining",
+    "SFT": "Supervised\nFine-tuning",
+    "Machine translation": "Machine\nTranslation",
 }
 
 
-def extract_techniques(text: str) -> list[str]:
-    text_lower = text.lower() if pd.notna(text) else ""
-    techniques = []
-    for technique, keywords in TECHNIQUE_KEYWORDS.items():
-        if any(kw in text_lower for kw in keywords):
-            techniques.append(technique)
-    return techniques
+def load_method_tags() -> dict[str, list[str]]:
+    tags = pd.read_csv(METHOD_TAGS)
+    tags = tags[tags["method"] != "(none found)"]
+    tags["method"] = tags["method"].replace(METHOD_LABELS)
+    return tags.groupby("arxiv_id")["method"].apply(list).to_dict()
 
 
 def build_domain_technique_graph(
@@ -133,7 +101,7 @@ def build_domain_technique_graph(
 ) -> tuple[nx.Graph, dict, dict]:
     df = df.copy()
     df["domain"] = df["domain"].replace(DOMAIN_MAP)
-    df["combined_text"] = df["abstract"].fillna("") + " " + df["description"].fillna("")
+    method_tags = load_method_tags()
 
     domain_techniques: dict[str, set] = defaultdict(set)
     edge_weights: dict[tuple[str, str], int] = defaultdict(int)
@@ -142,7 +110,7 @@ def build_domain_technique_graph(
         domain = row["domain"]
         if domain not in DOMAIN_ORDER:
             continue
-        techniques = extract_techniques(row["combined_text"])
+        techniques = method_tags.get(row["arxiv_id"], [])
         for technique in techniques:
             domain_techniques[domain].add(technique)
             edge_weights[(domain, technique)] += 1
@@ -157,7 +125,7 @@ def build_domain_technique_graph(
     for techniques in domain_techniques.values():
         all_techniques.update(techniques)
 
-    for technique in all_techniques:
+    for technique in sorted(all_techniques):
         degree = sum(1 for d in domain_techniques if technique in domain_techniques[d])
         G.add_node(technique, node_type="technique", degree=degree)
 
@@ -213,7 +181,7 @@ def _compute_network_layout(
         fixed=domain_nodes,
         k=2.5,
         iterations=300,
-        seed=42,
+        seed=LAYOUT_SEED,
     )
 
     tech_xs = [full_pos[t][0] for t in technique_nodes]
@@ -337,7 +305,7 @@ def plot_domain_technique_network(
         fixed=domain_nodes,
         k=2.5,
         iterations=300,
-        seed=42,
+        seed=LAYOUT_SEED,
     )
 
     # adjust the cloud
@@ -360,7 +328,7 @@ def plot_domain_technique_network(
             scale = max_dist / dist
             full_pos[t] = (x * scale, y * scale)
 
-    min_separation = 1.2
+    min_separation = 1.9
     for _ in range(200):
         moved = False
         for i, t1 in enumerate(technique_nodes):
@@ -451,10 +419,9 @@ def plot_domain_technique_network(
         alpha=0.85,
     )
 
-    domain_texts = []
     for domain in domain_nodes:
         x, y = pos[domain]
-        dt = ax.text(
+        ax.text(
             x,
             y,
             domain,
@@ -466,34 +433,22 @@ def plot_domain_technique_network(
             color="black",
             zorder=5,
         )
-        domain_texts.append(dt)
 
-    technique_texts = []
-    for technique in technique_nodes:
-        x, y = pos[technique]
-        t = ax.text(
-            x,
-            y - 0.1,
+    for technique, size in zip(technique_nodes, technique_sizes):
+        ax.annotate(
             technique,
+            xy=pos[technique],
+            xytext=(0, -np.sqrt(size / np.pi) - 2),
+            textcoords="offset points",
             ha="center",
-            va="center",
-            ma="left",
+            va="top",
             fontsize=24,
             fontfamily="sans-serif",
             color="black",
+            linespacing=0.95,
+            path_effects=[patheffects.withStroke(linewidth=4, foreground="white")],
             zorder=4,
         )
-        technique_texts.append(t)
-
-    adjust_text(
-        technique_texts,
-        ax=ax,
-        add_objects=domain_texts,
-        expand=(1.2, 1.2),
-        force_text=(0.3, 0.3),
-        force_points=(0.65, 0.75),
-        arrowprops=dict(arrowstyle="-", color=COLORS["slate_2"], linewidth=0.8),
-    )
 
     ax.axis("off")
     margin = 1.0

@@ -12,9 +12,19 @@ import umap
 from adjustText import adjust_text
 from datasets import load_dataset
 from keybert import KeyBERT
+from matplotlib.font_manager import FontProperties
+from matplotlib.path import Path as Path2D
+from matplotlib.textpath import TextPath
 from sentence_transformers import SentenceTransformer
 
-from analysis.utils import COLORS, HF_DATASET, OUTPUT_DIR, PLOT_PARAMS, get_device
+from analysis.utils import (
+    COLORS,
+    HF_DATASET,
+    OUTPUT_DIR,
+    PLOT_PARAMS,
+    get_device,
+    save_paper_figure,
+)
 
 CWD = Path(__file__).resolve().parent
 ROOT = CWD.parent
@@ -39,6 +49,19 @@ CLUSTER_COLORS = [
 ]
 
 # fmt: off
+
+def suit_marker(symbol: str) -> Path2D:
+    glyph = TextPath((0, 0), symbol, size=1, prop=FontProperties(family="DejaVu Sans"), usetex=False)
+    center = glyph.get_extents().get_points().mean(axis=0)
+    return Path2D(glyph.vertices - center, glyph.codes)
+
+
+STAGE_MARKERS = {
+    "Prototyping": (suit_marker("\u2660"), 130),
+    "Productization": (suit_marker("\u2665"), 130),
+    "Deployment": (suit_marker("\u2666"), 130),
+}
+
 ACCEPT_LIST = {
     "bert quantization", "smaller memory", "distillation method", 
     "thinking capabilities", "inference boost", "reasoning performance",
@@ -48,7 +71,9 @@ ACCEPT_LIST = {
     "architecture tokenizer", "context size", "datasets diverse",
     "ai healthcare", "dialog datasets", "specialized domains",
     "encoder translation", "learn subwords", "embedding benchmark",
-    # "gpu resource", "compression language", "memory challenges",
+    "voice assistant", "translation model", "chatbot english",
+    "inference speed", "memory challenges", "experts model",
+    # "gpu resource", "compression language",
     # "corpus benchmark", "health worker", "deployed kenya", "multilingual humanitarian",
     # "budget forcing", "bigbench hard", "reasoning performance",
     # "pruning llms", "model compression",
@@ -70,6 +95,11 @@ ACCEPT_LIST = {
     # "inference", "latency", "throughput",
 }
 
+KEYWORD_SWAPS = {
+    "embedding benchmark": "multilingual corpus",
+    "learn subwords": "efficient tokenization",
+}
+
 REMOVE_LIST = {
     # "language model", "language models", "large language", "models", "model",
     # "llms", "llm", "benchmark", "benchmarks", "training", "trained",
@@ -88,7 +118,6 @@ REMOVE_LIST = {
 def load_and_merge_data() -> tuple[pd.DataFrame, set[str]]:
     main_df = load_dataset(HF_DATASET, "general", split="train").to_pandas()
     app_df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
-    app_df = app_df[app_df["status"].isin(["Productization", "Deployment"])]
 
     def norm(s: pd.Series) -> pd.Series:
         return s.str.lower().str.replace(r"[^a-z0-9]+", " ", regex=True).str.strip()
@@ -96,7 +125,9 @@ def load_and_merge_data() -> tuple[pd.DataFrame, set[str]]:
     main_df["_key"] = norm(main_df["title"])
     app_df["_key"] = norm(app_df["title"])
 
-    deployment_keys = set(app_df["_key"])
+    is_system = app_df["status"].isin(["Productization", "Deployment"])
+    deployment_keys = set(app_df.loc[is_system, "_key"])
+    stages = dict(zip(app_df["_key"], app_df["status"]))
 
     existing_keys = set(main_df["_key"])
     new_app = app_df[~app_df["_key"].isin(existing_keys)].copy()
@@ -106,6 +137,7 @@ def load_and_merge_data() -> tuple[pd.DataFrame, set[str]]:
 
     combined = pd.concat([main_df, new_app], ignore_index=True)
     combined["is_deployment"] = combined["_key"].isin(deployment_keys)
+    combined["stage"] = combined["_key"].map(stages).fillna("")
     combined = combined.drop(columns=["_key"], errors="ignore")
 
     combined = combined[
@@ -209,7 +241,9 @@ def extract_cluster_keywords(
         )
         all_kws = [kw for kw, _ in kws]
         # cluster_keywords[label] = all_kws
-        cluster_keywords[label] = filter_keywords(all_kws, top_n=top_n)
+        cluster_keywords[label] = [
+            KEYWORD_SWAPS.get(kw, kw) for kw in filter_keywords(all_kws, top_n=top_n)
+        ]
 
     # breakpoint()
 
@@ -226,62 +260,34 @@ def plot_clusters(
 
     unique_labels = sorted(set(labels))
 
-    is_deployment = df["is_deployment"].values
+    stage = df["stage"].values
+
+    def scatter(mask, color, marker, size, alpha, edge):
+        ax.scatter(
+            coords_2d[mask, 0],
+            coords_2d[mask, 1],
+            c=color,
+            s=size,
+            alpha=alpha,
+            marker=marker,
+            edgecolors=edge,
+            linewidths=0.5,
+        )
 
     noise_mask = labels == -1
-    if noise_mask.any():
-        noise_method = noise_mask & ~is_deployment
-        noise_deploy = noise_mask & is_deployment
-        if noise_method.any():
-            ax.scatter(
-                coords_2d[noise_method, 0],
-                coords_2d[noise_method, 1],
-                c=COLORS["slate_2"],
-                s=20,
-                alpha=0.3,
-                marker="o",
-            )
-        if noise_deploy.any():
-            ax.scatter(
-                coords_2d[noise_deploy, 0],
-                coords_2d[noise_deploy, 1],
-                c=COLORS["slate_2"],
-                s=40,
-                alpha=0.5,
-                marker="*",
-            )
+    scatter(noise_mask & (stage == ""), COLORS["slate_2"], "o", 20, 0.3, "none")
+    for name, (marker, size) in STAGE_MARKERS.items():
+        mask = noise_mask & (stage == name)
+        scatter(mask, COLORS["slate_2"], marker, size, 0.9, COLORS["slate_4"])
 
     texts = []
     for i, label in enumerate([l for l in unique_labels if l != -1]):
         mask = labels == label
         color = CLUSTER_COLORS[i % len(CLUSTER_COLORS)]
 
-        method_mask = mask & ~is_deployment
-        deploy_mask = mask & is_deployment
-
-        if method_mask.any():
-            ax.scatter(
-                coords_2d[method_mask, 0],
-                coords_2d[method_mask, 1],
-                c=color,
-                s=50,
-                alpha=0.7,
-                marker="o",
-                edgecolors=COLORS["slate_4"],
-                linewidths=0.3,
-            )
-
-        if deploy_mask.any():
-            ax.scatter(
-                coords_2d[deploy_mask, 0],
-                coords_2d[deploy_mask, 1],
-                c=color,
-                s=95,
-                alpha=0.9,
-                marker="*",
-                edgecolors=COLORS["slate_4"],
-                linewidths=0.5,
-            )
+        scatter(mask & (stage == ""), color, "o", 40, 0.45, "none")
+        for name, (marker, size) in STAGE_MARKERS.items():
+            scatter(mask & (stage == name), color, marker, size, 0.95, COLORS["slate_4"])
 
         centroid = coords_2d[mask].mean(axis=0)
         keywords = cluster_keywords.get(label, [])
@@ -307,9 +313,10 @@ def plot_clusters(
 
     adjust_text(texts, ax=ax)
 
-    ax.scatter([], [], c=COLORS["slate_3"], s=50, marker="o", label="Edge ML Methods")  # fmt: skip
-    ax.scatter([], [], c=COLORS["slate_3"], s=80, marker="*", label="Real-world Deployment")  # fmt: skip
-    ax.legend(frameon=False, loc="lower left", fontsize=18)
+    ax.scatter([], [], c=COLORS["slate_3"], s=50, marker="o", label="Other surveyed papers")  # fmt: skip
+    for name, (marker, size) in STAGE_MARKERS.items():
+        ax.scatter([], [], c=COLORS["slate_3"], s=size, marker=marker, label=name)
+    ax.legend(frameon=False, loc="upper right", fontsize=18)
 
     ax.set_xlabel("")
     ax.set_ylabel("")
@@ -317,7 +324,7 @@ def plot_clusters(
     ax.set_yticks([])
     ax.grid(False)
     fig.tight_layout()
-    fig.savefig(OUTPUT_DIR / "literature_clusters_umap.pdf", bbox_inches="tight")
+    save_paper_figure(fig, OUTPUT_DIR / "literature_clusters_umap.pdf")
     plt.close(fig)
     print(f"Saved to {OUTPUT_DIR / 'literature_clusters_umap.pdf'}")
 
@@ -400,6 +407,8 @@ def main(export_to_web: bool = False):
     print(f"Loaded {len(df)} papers with abstracts")
     model_name = "all-MiniLM-L6-v2"
     random_state = 42
+    random.seed(random_state)
+    np.random.seed(random_state)
     embeddings = embed_abstracts(df, model_name=model_name)
     coords_2d, labels = cluster_embeddings(
         embeddings,
