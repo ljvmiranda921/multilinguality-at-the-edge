@@ -88,27 +88,27 @@ def _annotate_arc_totals(ax, matrix, label_radius=1.18, fontsize=14, color="#353
 
 VALUE_LABELS = [
     # --- self-counts (inside each sector's arc) ---
-    {"x": -0.60, "y": -0.22, "label": 42},  # Academia self
-    {"x": 0.43, "y": -0.60, "label": 20},  # Industry self
-    {"x": 0.55, "y": 0.45, "label": 14},  # Research collective self
-    {"x": 0.10, "y": 0.68, "label": 5},  # Government self
+    {"x": -0.66, "y": 0.25, "pair": (0, 0)},  # Academia self
+    {"x": -0.02, "y": -0.67, "pair": (1, 1)},  # Industry self
+    {"x": 0.67, "y": 0.20, "pair": (2, 2)},  # Research collective self
+    {"x": 0.16, "y": 0.69, "pair": (3, 3)},  # Government self
     # --- cross-counts (on the connecting ribbon) ---
-    {"x": 0.03, "y": -0.20, "label": 11},  # Academia–Industry
-    {"x": 0.18, "y": 0.10, "label": 12},  # Academia–Research collective
-    {"x": 0.08, "y": 0.46, "label": 3},  # Academia–Government
-    {"x": 0.24, "y": -0.25, "label": 7},  # Industry–Research collective
-    {"x": 0.15, "y": 0.30, "label": 3},  # Industry–Government
-    {"x": 0.28, "y": 0.30, "label": 1},  # Research collective–Government
+    {"x": -0.24, "y": 0.13, "pair": (0, 1)},  # Academia–Industry
+    {"x": -0.04, "y": 0.35, "pair": (0, 2)},  # Academia–Research collective
+    {"x": 0.19, "y": 0.34, "pair": (0, 3)},  # Academia–Government
+    {"x": 0.08, "y": -0.155, "pair": (1, 2)},  # Industry–Research collective
+    {"x": -0.49, "y": -0.105, "pair": (1, 3)},  # Industry–Government
+    {"x": 0.23, "y": 0.18, "pair": (2, 3)},  # Research collective–Government
 ]
 
 
-def _annotate_chord_values(ax) -> None:
-    """Place the count labels from VALUE_LABELS at fixed axis coordinates."""
+def _annotate_chord_values(ax, matrix: np.ndarray) -> None:
+    """Place the counts from the matrix at the VALUE_LABELS coordinates."""
     for lab in VALUE_LABELS:
         ax.text(
             lab["x"],
             lab["y"],
-            str(lab["label"]),
+            str(int(matrix[lab["pair"]])),
             ha="center",
             va="center",
             fontsize=22,
@@ -178,7 +178,7 @@ def plot_chord(matrix: np.ndarray) -> None:
                 patch.set_edgecolor(darker)
                 patch.set_linewidth(0.8)
 
-    _annotate_chord_values(ax)
+    _annotate_chord_values(ax, matrix)
 
     fig.tight_layout()
     save_paper_figure(fig, OUTPUT_DIR / "collaboration_sectors.pdf")

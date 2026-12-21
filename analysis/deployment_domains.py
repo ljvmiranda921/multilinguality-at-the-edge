@@ -48,6 +48,10 @@ DOMAIN_MAP = {
     "Accessibility": "Social",
 }
 
+DOMAIN_OVERRIDES = {
+    "10.1145/3663548.3675609": "Healthcare",  # Wheelpedia
+}
+
 DOMAIN_COLORS = {
     "Agriculture": COLORS["warm_green"],
     "Climate": COLORS["warm_blue"],
@@ -761,6 +765,7 @@ def export_domain_network_web_data(
 def main(export_to_web: bool = False):
     df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
     df = df[df["status"].isin(["Productization", "Deployment"])]
+    df["domain"] = df["arxiv_id"].map(DOMAIN_OVERRIDES).fillna(df["domain"])
     print(f"Loaded: {len(df)} papers")
 
     G, domain_techniques, edge_weights = build_domain_technique_graph(df)
