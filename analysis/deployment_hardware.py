@@ -94,60 +94,68 @@ def categorize(modes: list[str]) -> str:
     return "not specified"
 
 
-def build_counts(df: pd.DataFrame) -> pd.DataFrame:
+def build_counts(df: pd.DataFrame, first_only: bool = False) -> pd.DataFrame:
     counts = pd.DataFrame(0, index=HARDWARE_ORDER, columns=MODE_ORDER)
     for _, row in df.iterrows():
         classes = [c for c in split_field(row["hardware_class"]) if c in HARDWARE_ORDER]
+        if first_only:
+            classes = classes[:1]
         category = categorize(split_field(row["deployment_mode"]))
         for cls in classes or ["Not specified"]:
             counts.loc[cls, category] += 1
     return counts
 
 
+def draw_panel(
+    ax: plt.Axes, counts: pd.DataFrame, xmax: float, size: int = 17
+) -> None:
+    labels = [HARDWARE_LABELS[h] for h in HARDWARE_ORDER]
+    totals = counts.sum(axis=1).to_numpy()
+    left = np.zeros(len(HARDWARE_ORDER))
+    for mode in MODE_ORDER:
+        style = MODE_STYLE[mode]
+        vals = counts[mode].to_numpy()
+        ax.barh(
+            labels,
+            np.where(vals > 0, vals, np.nan),
+            left=left,
+            height=0.66,
+            color=style["facecolor"],
+            edgecolor=style["edgecolor"],
+            hatch=style["hatch"],
+            linewidth=1.0,
+            label=style["label"],
+        )
+        for j, (val, off) in enumerate(zip(vals, left)):
+            if val < MIN_LABEL_WIDTH or val == totals[j]:
+                continue
+            ax.text(
+                off + val / 2,
+                j,
+                f"{val}",
+                ha="center",
+                va="center",
+                fontsize=size,
+                color=style["textcolor"],
+                path_effects=[
+                    patheffects.withStroke(linewidth=5, foreground=style["facecolor"])
+                ],
+            )
+        left += vals
+    for j, total in enumerate(totals):
+        ax.text(
+            total + xmax * 0.02, j, f"{total}", ha="left", va="center", fontsize=size
+        )
+    ax.set_xlim(0, xmax * 1.15)
+    ax.grid(False)
+
+
 def plot(counts: dict[str, pd.DataFrame], sizes: dict[str, int], outpath: Path) -> None:
     fig, axes = plt.subplots(1, len(STAGES), figsize=(12, 3.8), sharey=True, sharex=True)
-    labels = [HARDWARE_LABELS[h] for h in HARDWARE_ORDER]
     xmax = max(c.sum(axis=1).max() for c in counts.values())
-
     for ax, stage in zip(axes, STAGES):
-        left = np.zeros(len(HARDWARE_ORDER))
-        totals = counts[stage].sum(axis=1).to_numpy()
-        for mode in MODE_ORDER:
-            style = MODE_STYLE[mode]
-            vals = counts[stage][mode].to_numpy()
-            ax.barh(
-                labels,
-                np.where(vals > 0, vals, np.nan),
-                left=left,
-                height=0.66,
-                color=style["facecolor"],
-                edgecolor=style["edgecolor"],
-                hatch=style["hatch"],
-                linewidth=1.0,
-                label=style["label"],
-            )
-            for j, (val, off) in enumerate(zip(vals, left)):
-                if val < MIN_LABEL_WIDTH or val == totals[j]:
-                    continue
-                ax.text(
-                    off + val / 2,
-                    j,
-                    f"{val}",
-                    ha="center",
-                    va="center",
-                    fontsize=17,
-                    color=style["textcolor"],
-                    path_effects=[
-                        patheffects.withStroke(linewidth=5, foreground=style["facecolor"])
-                    ],
-                )
-            left += vals
-        for j, total in enumerate(left):
-            ax.text(total + 0.4, j, f"{int(total)}", ha="left", va="center", fontsize=17)
-
+        draw_panel(ax, counts[stage], xmax)
         ax.set_title(f"{stage} (N={sizes[stage]})", fontsize=19)
-        ax.set_xlim(0, xmax * 1.15)
-        ax.grid(False)
 
     axes[0].invert_yaxis()
     axes[1].set_xlabel("Number of papers")
@@ -165,6 +173,25 @@ def plot(counts: dict[str, pd.DataFrame], sizes: dict[str, int], outpath: Path) 
     plt.close(fig)
 
 
+def plot_combined(counts: pd.DataFrame, outpath: Path) -> None:
+    fig, ax = plt.subplots(figsize=(8, 7.5))
+    draw_panel(ax, counts, counts.sum(axis=1).max(), size=24)
+    ax.tick_params(labelsize=24)
+    ax.invert_yaxis()
+    ax.set_xlabel("Number of edge LM systems", fontsize=25)
+    ax.legend(
+        frameon=False,
+        loc="upper center",
+        bbox_to_anchor=(0.32, -0.15),
+        ncol=2,
+        fontsize=23,
+        columnspacing=1.2,
+    )
+    fig.tight_layout()
+    save_paper_figure(fig, outpath)
+    plt.close(fig)
+
+
 def main() -> None:
     df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
     counts = {stage: build_counts(df[df["status"] == stage]) for stage in STAGES}
@@ -175,6 +202,14 @@ def main() -> None:
 
     outpath = OUTPUT_DIR / "deployment_hardware.pdf"
     plot(counts, sizes, outpath)
+    print(f"Saved to {outpath}")
+
+    systems = df[df["status"].isin(["Productization", "Deployment"])]
+    combined = build_counts(systems, first_only=True)
+    print(f"\nEdge LM systems (N={len(systems)})\n{combined.to_string()}")
+    print(f"total: {combined.to_numpy().sum()}")
+    outpath = OUTPUT_DIR / "deployment_hardware_combined.pdf"
+    plot_combined(combined, outpath)
     print(f"Saved to {outpath}")
 
 
