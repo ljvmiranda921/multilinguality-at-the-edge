@@ -34,6 +34,7 @@ WEB_DATA_DIR = ROOT / "docs" / "assets" / "data"
 DOMAIN_ORDER = [
     "Agriculture",
     "Climate",
+    "Education",
     "Finance",
     "Healthcare",
     "Legal",
@@ -44,7 +45,6 @@ DOMAIN_ORDER = [
 DOMAIN_MAP = {
     "Crisis Response": "Social",
     "Content Moderation": "Social",
-    "Education": "Social",
     "Information Retrieval": "Social",
     "Accessibility": "Social",
 }
@@ -56,6 +56,7 @@ DOMAIN_OVERRIDES = {
 DOMAIN_COLORS = {
     "Agriculture": COLORS["warm_green"],
     "Climate": COLORS["warm_blue"],
+    "Education": COLORS["warm_indigo"],
     "Finance": COLORS["green"],
     "Healthcare": COLORS["warm_cherry"],
     "Legal": COLORS["slate_2"],
@@ -66,6 +67,7 @@ DOMAIN_COLORS = {
 WEB_DOMAIN_COLORS = {
     "Agriculture": WEB_COLORS["warm"],
     "Climate": WEB_COLORS["cool"],
+    "Education": WEB_COLORS["cool_light"],
     "Finance": WEB_COLORS["accent"],
     "Healthcare": WEB_COLORS["warm_light"],
     "Legal": WEB_COLORS["muted"],
@@ -717,8 +719,11 @@ def export_domain_network_web_data(
     print(f"Saved to {outpath}")
 
 
-def main(export_to_web: bool = False):
-    df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
+def main(export_to_web: bool = False, local: bool = False):
+    if local:
+        df = pd.read_csv(ROOT / "drafts" / "papers_application_v2.csv")
+    else:
+        df = load_dataset(HF_DATASET, "deployments", split="train").to_pandas()
     df = df[df["status"].isin(["Productization", "Deployment"])]
     df["domain"] = df["arxiv_id"].map(DOMAIN_OVERRIDES).fillna(df["domain"])
     print(f"Loaded: {len(df)} papers")
@@ -759,5 +764,10 @@ if __name__ == "__main__":
         action="store_true",
         help="Also export an SVG to docs/assets/figures/.",
     )
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="Read drafts/papers_application_v2.csv instead of the HF dataset.",
+    )
     args = parser.parse_args()
-    main(export_to_web=args.export_to_web)
+    main(export_to_web=args.export_to_web, local=args.local)
